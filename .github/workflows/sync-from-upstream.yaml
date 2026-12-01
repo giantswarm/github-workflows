@@ -17,7 +17,7 @@ on:
           helm-docs version installed for the pre-commit run. Must match
           HELM_DOCS_VERSION in the consumer's zz_generated.pre-commit.yaml.
         # renovate: datasource=github-releases depName=norwoodj/helm-docs
-        default: '1.14.2'
+        default: '1.15.1'
         required: false
         type: string
     secrets:
