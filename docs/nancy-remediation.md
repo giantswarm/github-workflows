@@ -62,6 +62,9 @@ Nancy PRs this workflow merges. Additional organization rulesets still apply.
 
 ## Rollout and rollback
 
+Implementation dependencies: giantswarm/architect-orb#1088,
+giantswarm/github-workflows#398, giantswarm/devctl#3822, and giantswarm/github#7447.
+
 1. Merge the shared workflows and the orb confirmation-marker change; publish
    the orb through its normal release workflow.
 2. Release devctl with `--nancy-remediation` and `--nancy-app-id`, update the
