@@ -10,6 +10,8 @@ Instead this file uses a date-based structure.
 
 ### Added
 
+- Add an opt-in Nancy controller that dispatches the existing fixer after confirmed CircleCI findings and merges verified remediation commits after CI, using a review-only App bypass.
+
 - `.github/actionlint.yaml` — the actionlint job of `validate-workflows.yaml` accepts the `ubuntu-26.04` runner label. actionlint 1.7.12, the newest release, does not know it and had failed the job on every pull request since #294 moved the jobs to that runner.
 
 - `chart-tests.yaml` — new reusable workflow that runs a repository's chart unit tests with `make helm-test`. CircleCI calls `make test` only through `architect/go-build`, so an app repository without a Go build ran its `helm-unittest` suites nowhere, however many it shipped: `zot` carried 64 and `kagent` 33 that nothing executed. The job needs no cluster, no image and no built chart — it renders the charts under `helm/` and asserts on the rendered manifests — and the `helm-test` target pins the plugin version, so a CI run and a developer's run are the same run. The target exits 0 with a message when a repository carries no suites, so a caller without chart tests stays green. devctl's `chart_tests` workflow template calls it.
@@ -19,6 +21,8 @@ Instead this file uses a date-based structure.
 - `semantic-pull-request.yaml` — new optional `types` and `header_pattern` inputs, passed straight through to `amannn/action-semantic-pull-request`. Both default to an empty string, which the action's `parseConfig.js` treats as unset, so a caller that passes neither keeps the action's own defaults. They let a caller accept extra title types, including ones the stock parser cannot read: its `headerPattern` type group is `\w*` and so rejects any hyphenated type such as `feat-rc`.
 
 ### Changed
+
+- Serialize vulnerability fixes, honor the selected base branch, preserve an open remediation PR, and publish signed Herald commits with workflow provenance.
 
 - `create-release.yaml` — only a stable release from the default branch is marked as the repository's "Latest" release. A release from a `release-vX.Y.x` branch was marked "Latest" too, taking it from a newer release on the default branch.
 - `update-action-version.yaml` — only a release PR opened from a release branch of the calling repository (`release#...` or `<base>#release#...`) is picked. A fork PR is skipped, because its author chooses both the title the version is read from and the head branch name the bump is pushed to (giantswarm/giantswarm#39472). On a `workflow_run` trigger the PR also has to come from the branch the "Create Release PR" run was for, so two open release PRs no longer make the job skip. The PR list is no longer cut off at 30 open PRs. The version read from the title must be a plain semver with optional pre-release and build metadata, or the job fails before anything is written to `action.yml`. The runs for one release branch take turns, and a run that finds the version already set no longer fails on an empty commit. On a `workflow_run` trigger the job only runs for a successful, push-triggered run in the caller's own repository, and the header documents the same `if:` for callers to put on their job.

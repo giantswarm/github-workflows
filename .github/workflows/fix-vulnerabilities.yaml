@@ -11,6 +11,10 @@ on:
         description: Log Level (info / error / debug)
         default: "info"
         type: string
+      guarded_merge:
+        description: Let the Nancy controller validate and merge the PR instead of native auto-merge
+        default: false
+        type: boolean
     secrets:
       HERALD_APP_ID:
         description: Client ID for create-github-app-token
@@ -36,44 +40,44 @@ jobs:
     outputs:
       branch: ${{ steps.gather_facts.outputs.branch }}
       skip: ${{ steps.gather_facts.outputs.skip }}
+      sha: ${{ steps.gather_facts.outputs.sha }}
     steps:
+      - name: Normalize the target branch
+        id: target
+        env:
+          HEAD_REF: ${{ inputs.branch || github.ref }}
+        run: |
+          branch="${HEAD_REF#refs/heads/}"
+          git check-ref-format --branch "$branch"
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.branch || github.ref }}
+          ref: ${{ steps.target.outputs.branch == github.ref_name && github.sha || steps.target.outputs.branch }}
+          persist-credentials: false
       - name: Gather facts
         id: gather_facts
-        # Refs come in through env, never as ${{ }} in the script: a ref name may contain
-        # $, ( and backticks, which the shell would run.
         env:
-          HEAD_REF: ${{ inputs.branch || github.ref }}
-          REF_NAME: ${{ github.ref_name }}
+          BRANCH: ${{ steps.target.outputs.branch }}
         run: |
-          head="${HEAD_REF}"
-          branch="${REF_NAME}"
-
-          echo "branch=${branch}" >> $GITHUB_OUTPUT
-
-          head="${head#refs/heads/}" # Strip "refs/heads/" prefix.
-          echo "head=${head}" >> $GITHUB_OUTPUT
-
-          # Skip if there are no go mod files
-          if [[ ! -e go.mod ]] && [[ ! -e go.sum ]]; then
-            skip=true
-            echo "There are no go mod files in the repo, skipping"
-          else
-            skip=false
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          if [[ ! -e go.mod ]]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "There is no root go.mod, skipping"
           fi
-
-          echo "skip=${skip}" >> $GITHUB_OUTPUT
-          echo "head=\"$head\" branch=\"$branch\" skip=\"$skip\""
 
   run_nancy_fixer:
     name: Fix vulnerabilities with nancy-fixer
     runs-on: ubuntu-26.04
+    permissions:
+      contents: read
     needs:
       - gather_facts
     if: ${{ needs.gather_facts.outputs.skip != 'true' }}
+    concurrency:
+      group: nancy-fixer-${{ needs.gather_facts.outputs.branch }}
+      cancel-in-progress: false
     steps:
       - name: Generate a token
         id: generate_token
@@ -89,18 +93,33 @@ jobs:
         with:
           token: ${{ steps.generate_token.outputs.token }}
           persist-credentials: false
-          ref: ${{ needs.gather_facts.outputs.branch }}
+          ref: ${{ needs.gather_facts.outputs.sha }}
 
-      - name: Create new branch
-        id: create_branch
-        env:
-          base: ${{ needs.gather_facts.outputs.branch }}
+      - name: Checkout trusted publishing code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: giantswarm/github-workflows
+          ref: main
+          path: .nancy-automation
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Keep automation outside the project
         run: |
-          branch="remediate-vulnerabilities-${base}"
-          echo "branch=${branch}" >> $GITHUB_OUTPUT
-          git checkout -b "${branch}"
+          mv .nancy-automation/.github/scripts "$RUNNER_TEMP/nancy-automation"
+          rm -rf .nancy-automation
+
+      - name: Check for an existing remediation PR
+        id: existing
+        env:
+          GH_TOKEN: ${{ steps.generate_token.outputs.token }}
+          BASE: ${{ needs.gather_facts.outputs.branch }}
+        run: |
+          count=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "remediate-vulnerabilities-${BASE}" --state open --json number --jq length)
+          echo "count=${count}" >> "$GITHUB_OUTPUT"
 
       - name: Run nancy-fixer fix
+        if: steps.existing.outputs.count == '0'
         uses: docker://gsoci.azurecr.io/giantswarm/nancy-fixer:0.12.2
         timeout-minutes: 20
         env:
@@ -109,48 +128,11 @@ jobs:
           GUIDE_TOKEN: ${{ secrets.NANCY_TOKEN }}
           LOG_LEVEL: ${{ inputs.log_level || 'info' }}
 
-      - name: Set up git identity
-        run: |
-          git config --local user.email "149080493+heraldbot[bot]@users.noreply.github.com"
-          git config --local user.name "HeraldBot[bot]"
-
-      - name: Commit new files
-        id: commit_changes
-        run: |
-          git add -A
-          if git diff-index --quiet HEAD; then
-            echo "No changes found"
-            skip=true
-          else
-            git commit -m "fix(nancy): remediate nancy findings"
-            skip=false
-          fi
-          echo "skip=${skip}" >> $GITHUB_OUTPUT
-
-      - name: Push changes
-        if: "${{ steps.commit_changes.outputs.skip != 'true' }}"
+      - name: Publish the signed remediation commit and PR
+        if: steps.existing.outputs.count == '0'
         env:
-          remote_repo: "https://${{ github.actor }}:${{ steps.generate_token.outputs.token }}@github.com/${{ github.repository }}.git"
-          branch: ${{ steps.create_branch.outputs.branch }}
-        run: |
-          git push --force "${remote_repo}" HEAD:"${branch}"
-
-      - name: Create pull request
-        env:
-          GITHUB_TOKEN: "${{ steps.generate_token.outputs.token }}"
-          branch: ${{ steps.create_branch.outputs.branch }}
-          base: ${{ needs.gather_facts.outputs.branch }}
-        if: "${{ steps.commit_changes.outputs.skip != 'true' }}"
-        run: |
-          title="fix(nancy): remediate findings on ${base}"
-          number="$(gh pr list --head "${branch}" --state open --json number --jq '.[0].number')"
-          if [ -z "${number}" ]; then
-            gh pr create \
-              --title "${title}" \
-              --body "Fix Nancy findings on branch ${base}" \
-              --head "${branch}" \
-              --base "${base}"
-          else
-            gh pr edit "${number}" --title "${title}"
-          fi
-          gh pr merge --auto --squash "${branch}"
+          GH_TOKEN: ${{ steps.generate_token.outputs.token }}
+          FIXER_BASE: ${{ needs.gather_facts.outputs.branch }}
+          FIXER_BASE_SHA: ${{ needs.gather_facts.outputs.sha }}
+          GUARDED_MERGE: ${{ inputs.guarded_merge }}
+        run: node "$RUNNER_TEMP/nancy-automation/publishNancy.cjs"
