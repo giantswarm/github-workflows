@@ -354,6 +354,9 @@ jobs:
           # Mark release-candidate versions (vX.Y.Z-rc.N) as GitHub pre-releases
           # so they don't surface as the repo's "Latest release".
           prerelease: ${{ needs.gather_facts.outputs.is_rc == 'true' }}
+          # Only a stable release from the default branch becomes "Latest": a patch
+          # released from a release-vX.Y.x branch must not take it from a newer minor.
+          makeLatest: ${{ needs.gather_facts.outputs.is_rc != 'true' && github.ref_name == github.event.repository.default_branch }}
           skipIfReleaseExists: true
 
   create-release-branch:
