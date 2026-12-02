@@ -68,11 +68,29 @@ jobs:
           # Exit with the original exit code
           exit "${exit_code}"
 
+      - name: Prepare compatibility input for action-validator
+        # action-validator 0.9.0 predates GitHub's concurrency.queue property.
+        # Validate its supported schema against a temporary copy, removing only
+        # the known valid setting. YAML lint still reads the original workflows.
+        run: |
+          mkdir -p "$RUNNER_TEMP/workflow-validation"
+          cp .github/workflows/*.yaml "$RUNNER_TEMP/workflow-validation/"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          path = Path(os.environ['RUNNER_TEMP']) / 'workflow-validation/nancy-remediation.yaml'
+          text = path.read_text()
+          setting = '  queue: max\n'
+          if text.count(setting) != 1:
+              raise SystemExit('Expected exactly one concurrency.queue: max setting')
+          path.write_text(text.replace(setting, '', 1))
+          PY
+
       - name: Validate GitHub Actions
         uses: jazzsequence/github-action-validator@85010a0f813be08379021955ed4a61775c08679e # v1.0.6
         with:
           show-ascii-art: false
-          path-to-workflows: '.github/workflows/*.yaml'
+          path-to-workflows: '${{ runner.temp }}/workflow-validation/*.yaml'
 
   actionlint:
     name: Lint workflows with actionlint and shellcheck
