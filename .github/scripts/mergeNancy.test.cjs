@@ -8,7 +8,8 @@ const sha = 'a'.repeat(40);
 const baseSha = 'b'.repeat(40);
 const repository = 'giantswarm/example';
 const bot = 'heraldbot[bot]';
-const status = { context: 'ci/circleci: go-build', state: 'success', creator: { login: 'circleci-app[bot]' } };
+const status = { context: 'ci/circleci: go-build', state: 'success', creator: { login: 'circleci-app[bot]' },
+  target_url: 'https://circleci.com/gh/giantswarm/example/42' };
 
 test('only dependency files and newly added ignores with bounded valid expiry qualify', () => {
   const file = patch => [{ filename: '.nancy-ignore', status: 'modified', patch }];
@@ -25,14 +26,14 @@ test('only dependency files and newly added ignores with bounded valid expiry qu
   assert.equal(safeChanges(file('+CVE-2026-1234 until=2026-12-31'), 2, now), false);
 });
 
-test('CI must be current, complete, and successful, with a genuine CircleCI Go status', () => {
+test('CI must be current, complete, and successful, with a CircleCI Go status', () => {
   assert.equal(checksGreen([], []), false);
   assert.equal(checksGreen([], [status]), true);
   assert.equal(checksGreen([], [{ ...status, state: 'pending' }, status]), false);
   assert.equal(checksGreen([], [status, { ...status, state: 'failure' }]), true);
   assert.equal(checksGreen([{ status: 'in_progress' }], [status]), false);
   assert.equal(checksGreen([{ status: 'completed', conclusion: 'failure' }], [status]), false);
-  assert.equal(checksGreen([], [{ ...status, creator: { login: 'someone' } }]), false);
+  assert.equal(checksGreen([], [{ ...status, creator: { login: 'oauth-user' } }]), true);
 });
 
 function fixture() {
@@ -47,10 +48,16 @@ function fixture() {
       head_sha: baseSha, event: 'workflow_dispatch', conclusion: 'success' },
     files: [{ filename: 'go.mod', status: 'modified', patch: '-old\n+new' }],
     statuses: [status], checks: [], stale: false,
+    build: { username: 'giantswarm', reponame: 'example', vcs_revision: sha, status: 'success',
+      branch: 'remediate-vulnerabilities-main', workflows: { job_name: 'go-build' } },
   };
   let prReads = 0;
   return { data, writes, deps: {
     now: () => now, bot,
+    circle: async path => {
+      assert.equal(path, '/api/v1.1/project/github/giantswarm/example/42');
+      return data.build;
+    },
     github: async path => {
       if (path === `/repos/${repository}`) return { default_branch: 'main', owner: { login: 'giantswarm' } };
       if (path.includes('/pulls?')) return [{ number: 7 }];
@@ -75,6 +82,21 @@ test('merges only the validated SHA using the App identity', async () => {
   assert.deepEqual(f.writes, [{ path: `/repos/${repository}/pulls/7/merge`, method: 'PUT', body: { merge_method: 'squash', sha } }]);
 });
 
+test('OAuth status authors qualify when CircleCI confirms the successful job', async () => {
+  const f = fixture(); f.data.statuses = [{ ...status, creator: { login: 'oauth-user' } }];
+  assert.match(await merge(repository, f.deps), /Merged remediation PR/);
+  assert.equal(f.writes.length, 1);
+});
+
+for (const [field, value] of [['vcs_revision', baseSha], ['status', 'failed'], ['reponame', 'other'],
+  ['workflows', { job_name: 'build-chart' }]]) {
+  test(`a forged successful status with mismatched CircleCI ${field} cannot merge`, async () => {
+    const f = fixture(); f.data.build[field] = value;
+    await assert.rejects(merge(repository, f.deps), /does not match/);
+    assert.equal(f.writes.length, 0);
+  });
+}
+
 for (const [name, change] of [
   ['human author', d => { d.pr.user.login = 'someone'; }],
   ['fork', d => { d.pr.head.repo.full_name = 'outsider/example'; }],
@@ -90,6 +112,7 @@ for (const [name, change] of [
   ['failed CI', d => { d.statuses = [{ ...status, state: 'failure' }]; }],
   ['missing CI', d => { d.statuses = []; }],
   ['head changed', d => { d.stale = true; }],
+  ['wrong CircleCI branch', d => { d.build.branch = 'other'; }],
 ]) test(`${name} leaves the PR for CI or manual review`, async () => {
   const f = fixture(); change(f.data);
   await merge(repository, f.deps);

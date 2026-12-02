@@ -42,7 +42,10 @@ async function allPages(api, path, key) {
   throw new Error('API pagination limit reached; refusing an incomplete decision');
 }
 
-async function scanEvidence(event, repository, { circle, output }) {
+async function verifiedGoBuild(event, repository, { circle }) {
+  if (!['success', 'failure'].includes(event.state) || !/^ci\/circleci: go-/.test(event.context || '')) {
+    throw new Error('Not a completed CircleCI Go status');
+  }
   const jobRef = circleJob(event.target_url, repository);
   let number = jobRef.number;
   if (!number) {
@@ -63,16 +66,23 @@ async function scanEvidence(event, repository, { circle, output }) {
   }
   if (!Number.isSafeInteger(number) || number <= 0) throw new Error('CircleCI job number could not be resolved');
   const build = await circle(`/api/v1.1/project/github/${repository}/${number}`);
-  if (`${build.username}/${build.reponame}` !== repository || build.vcs_revision !== event.sha || build.status !== 'failed') {
-    throw new Error('CircleCI build does not match the failed commit status');
+  const expectedStatus = event.state === 'success' ? 'success' : 'failed';
+  if (`${build.username}/${build.reponame}` !== repository || build.vcs_revision !== event.sha
+      || build.status !== expectedStatus || `ci/circleci: ${build.workflows?.job_name}` !== event.context) {
+    throw new Error('CircleCI build does not match the commit status');
   }
+  return build;
+}
+
+async function scanEvidence(event, repository, deps) {
+  const build = await verifiedGoBuild(event, repository, deps);
   if (!build.branch || build.branch.startsWith('remediate-vulnerabilities-')) return null;
   for (const step of build.steps || []) {
     if (!['Check if dependencies have known security vulnerabilities',
       'architect/go-test: Check if dependencies have known security vulnerabilities'].includes(step.name)) continue;
     for (const action of step.actions || []) {
       if (action.status !== 'failed' || !action.output_url || action.truncated) continue;
-      const messages = await output(action.output_url);
+      const messages = await deps.output(action.output_url);
       if (!Array.isArray(messages) || messages.some(item => typeof item.message !== 'string' || item.truncated)) {
         throw new Error('Invalid CircleCI step output');
       }
@@ -84,8 +94,10 @@ async function scanEvidence(event, repository, { circle, output }) {
 
 async function dispatch(event, repository, deps) {
   const { github, now = Date.now } = deps;
+  // OAuth integrations post statuses as a human user. The CircleCI API, not
+  // the GitHub sender's login, establishes the build's identity and result.
   if (event.state !== 'failure' || !/^ci\/circleci: go-/.test(event.context || '')
-      || event.sender?.login !== 'circleci-app[bot]' || !/^[0-9a-f]{40}$/.test(event.sha || '')) {
+      || !/^[0-9a-f]{40}$/.test(event.sha || '')) {
     return 'No eligible CircleCI failure';
   }
   const root = `/repos/${repository}`;
@@ -176,5 +188,5 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${result}\n`);
 }
 
-module.exports = { confirmedFindings, circleJob, allPages, scanEvidence, dispatch, clients, marker };
+module.exports = { confirmedFindings, circleJob, allPages, verifiedGoBuild, scanEvidence, dispatch, clients, marker };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

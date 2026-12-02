@@ -78,5 +78,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MERGE_TOKEN: ${{ steps.token.outputs.token }}
+          CIRCLECI_TOKEN: ${{ secrets.CIRCLECI_TOKEN }}
           REMEDIATION_BOT: ${{ steps.token.outputs.app-slug }}[bot]
         run: node .github/scripts/mergeNancy.cjs

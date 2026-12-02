@@ -13,7 +13,7 @@ const finding = '┃ Vulnerable Dependencies ┃ 1 ┃\nNANCY_FINDINGS_CONFIRMED
 function fixture() {
   const writes = [];
   const data = {
-    log: finding, branch: 'feature', revision: sha, status: 'failed', open: [], runs: [],
+    log: finding, branch: 'feature', revision: sha, status: 'failed', jobName: 'go-build', open: [], runs: [],
     pull: { state: 'open', head: { sha, ref: 'feature', repo: { full_name: repository } }, base: { ref: 'main' } },
   };
   return { data, writes, deps: {
@@ -31,7 +31,7 @@ function fixture() {
       if (path.endsWith(`/workflow/${workflow}`)) return { project_slug: `gh/${repository}` };
       if (path.endsWith('/job')) return { items: [{ id: job, job_number: 42 }] };
       if (path.endsWith('/42')) return { username: 'giantswarm', reponame: 'example', vcs_revision: data.revision,
-        status: data.status, branch: data.branch, steps: [{ name: 'Check if dependencies have known security vulnerabilities',
+        status: data.status, branch: data.branch, workflows: { job_name: data.jobName }, steps: [{ name: 'Check if dependencies have known security vulnerabilities',
           actions: [{ status: 'failed', output_url: 'https://output.circle-artifacts.com/output/job/42' }] }] };
       throw new Error(`Unexpected CircleCI request ${path}`);
     },
@@ -83,9 +83,21 @@ test('mismatched CircleCI evidence fails without dispatching', async () => {
   assert.equal(f.writes.length, 0);
 });
 
-test('untrusted status issuers and unrelated job failures are ignored before API calls', async () => {
+test('OAuth statuses posted as a user dispatch only after CircleCI confirms findings', async () => {
+  const f = fixture();
+  await dispatch({ ...event, sender: { login: 'oauth-user' } }, repository, f.deps);
+  assert.equal(f.writes.length, 1);
+});
+
+test('a status naming a different job cannot reuse CircleCI evidence', async () => {
+  const f = fixture(); f.data.jobName = 'build-chart';
+  await assert.rejects(dispatch(event, repository, f.deps), /does not match/);
+  assert.equal(f.writes.length, 0);
+});
+
+test('successful statuses and unrelated job failures are ignored before API calls', async () => {
   const deps = { github: () => { throw new Error('must not read'); } };
-  await dispatch({ ...event, sender: { login: 'someone' } }, repository, deps);
+  await dispatch({ ...event, state: 'success' }, repository, deps);
   await dispatch({ ...event, context: 'ci/circleci: build-chart' }, repository, deps);
 });
 

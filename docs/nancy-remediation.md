@@ -13,6 +13,9 @@ only the failed Nancy step. Truncated logs, scanner errors, zero findings, faile
 dependency enumeration, forks, stale PR heads, and remediation branches do not
 trigger a fix. Public CircleCI projects need no token; private projects can pass
 the optional `CIRCLECI_TOKEN` secret. Signed log URLs receive no credentials.
+Both GitHub App and OAuth integrations work: OAuth statuses can be posted as a
+human user. The controller verifies the repository, SHA, job name, and result
+against CircleCI's API instead of relying on the GitHub status author's login.
 
 Only the default branch and current same-repository PRs targeting it qualify.
 The existing fixer is dispatched with both `ref` and `inputs.branch` set to the
@@ -45,7 +48,8 @@ Before merging it requires:
 - Changes only to root `go.mod`, `go.sum`, or `.nancy-ignore`, with a complete
   diff. Every added ignore must name an advisory and expire after today and within
   30 days. Existing unchanged ignores are not rewritten by the guard.
-- A successful CircleCI Go status, all reported statuses successful, and all
+- A successful CircleCI Go status backed by a matching successful CircleCI job
+  on the remediation branch, all reported statuses successful, and all
   reported check runs complete without failure. Missing required checks and
   their expected source Apps are enforced by GitHub at merge time.
 

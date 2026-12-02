@@ -1,5 +1,5 @@
 const fs = require('node:fs');
-const { allPages, clients } = require('./nancyRemediation.cjs');
+const { allPages, clients, verifiedGoBuild } = require('./nancyRemediation.cjs');
 
 const allowedFiles = new Set(['go.mod', 'go.sum', '.nancy-ignore']);
 const dayMs = 24 * 60 * 60 * 1000;
@@ -29,7 +29,7 @@ function safeChanges(files, expectedCount, now = Date.now()) {
 // CircleCI status must be present. GitHub enforces missing required contexts and
 // their source Apps at merge time; Herald only bypasses the separate review rule.
 function checksGreen(checks, statuses) {
-  if (!statuses.some(s => /^ci\/circleci: go-/.test(s.context) && s.creator?.login === 'circleci-app[bot]')) return false;
+  if (!statuses.some(s => /^ci\/circleci: go-/.test(s.context))) return false;
   const latest = new Map();
   for (const status of statuses) {
     if (!latest.has(status.context)) latest.set(status.context, status);
@@ -38,7 +38,7 @@ function checksGreen(checks, statuses) {
     && checks.every(c => c.status === 'completed' && ['success', 'neutral', 'skipped'].includes(c.conclusion));
 }
 
-async function merge(repository, { github, mergeGithub, bot, now = Date.now }) {
+async function merge(repository, { github, circle, mergeGithub, bot, now = Date.now }) {
   const root = `/repos/${repository}`;
   const repo = await github(root);
   const base = repo.default_branch;
@@ -73,6 +73,11 @@ async function merge(repository, { github, mergeGithub, bot, now = Date.now }) {
   const checks = await allPages(github, `${root}/commits/${sha}/check-runs?filter=latest`, 'check_runs');
   const statuses = await allPages(github, `${root}/commits/${sha}/statuses`);
   if (!checksGreen(checks, statuses)) return 'Waiting for successful CI on the current remediation commit';
+  // CircleCI OAuth statuses use a human identity. Verify the actual job on the
+  // candidate SHA instead of treating a particular status author as proof.
+  const goStatus = statuses.find(s => /^ci\/circleci: go-/.test(s.context));
+  const build = await verifiedGoBuild({ ...goStatus, sha }, repository, { circle });
+  if (build.branch !== head) return 'CircleCI did not build the remediation branch';
   const current = await github(`${root}/pulls/${pr.number}`);
   if (current.head.sha !== sha || current.base.sha !== pr.base.sha || current.state !== 'open'
       || current.base.ref !== base || current.draft) return 'PR changed during validation; waiting for the next event';
@@ -92,7 +97,7 @@ async function main() {
   const repository = process.env.GITHUB_REPOSITORY;
   if (!/^[\w.-]+\/[\w.-]+$/.test(repository || '')) throw new Error('Invalid repository');
   const result = await merge(repository, {
-    github: clients({ githubToken: process.env.GH_TOKEN }).github,
+    ...clients({ githubToken: process.env.GH_TOKEN, circleToken: process.env.CIRCLECI_TOKEN }),
     mergeGithub: clients({ githubToken: process.env.MERGE_TOKEN }).github,
     bot: process.env.REMEDIATION_BOT,
   });
