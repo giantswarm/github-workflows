@@ -12,18 +12,30 @@ const status = { context: 'ci/circleci: go-build', state: 'success', creator: { 
   target_url: 'https://circleci.com/gh/giantswarm/example/42' };
 
 test('only dependency files and newly added ignores with bounded valid expiry qualify', () => {
-  const file = patch => [{ filename: '.nancy-ignore', status: 'modified', patch }];
+  const file = patch => [{ filename: '.nancy-ignore', status: 'modified', patch,
+    additions: patch.split('\n').filter(line => line.startsWith('+')).length,
+    deletions: patch.split('\n').filter(line => line.startsWith('-')).length }];
   for (const patch of ['+CVE-2026-1234 until=2026-12-31 # module since=2026-12-01',
     '-CVE-2026-1234\n+# removed obsolete ignore', '+CVE-2026-1234 until=2027-01-01']) {
     assert.equal(safeChanges(file(patch), 1, now), true, patch);
   }
   for (const patch of ['+CVE-2026-1234', '+CVE-2026-1234 until=2027-01-02',
-    '+CVE-2026-1234 until=2026-12-02', '+CVE-2026-1234 until=2026-11-31', '+* until=2026-12-31']) {
+    '+CVE-2026-1234 until=2026-12-02', '+CVE-2026-1234 until=2026-11-31', '+* until=2026-12-31',
+    '+++CVE-2026-1234']) {
     assert.equal(safeChanges(file(patch), 1, now), false, patch);
   }
   assert.equal(safeChanges([{ filename: '.github/workflows/test.yaml', status: 'modified', patch: '+run: true' }], 1, now), false);
   assert.equal(safeChanges([{ filename: 'go.mod', status: 'modified' }], 1, now), false);
   assert.equal(safeChanges(file('+CVE-2026-1234 until=2026-12-31'), 2, now), false);
+});
+
+test('a truncated patch cannot hide an unbounded ignore or another dependency change', () => {
+  for (const filename of ['.nancy-ignore', 'go.mod', 'go.sum']) {
+    const file = { filename, status: 'modified', patch: '+# visible safe line', additions: 2, deletions: 0 };
+    assert.equal(safeChanges([file], 1, now), false);
+    assert.equal(safeChanges([{ ...file, additions: 1, deletions: 1 }], 1, now), false);
+    assert.equal(safeChanges([{ ...file, additions: undefined }], 1, now), false);
+  }
 });
 
 test('CI must be current, complete, and successful, with a CircleCI Go status', () => {
@@ -46,7 +58,7 @@ function fixture() {
       commit: { verification: { verified: true }, message: 'fix(nancy): remediate nancy findings\n\nNancy-Fixer-Run: 42' } }],
     run: { path: '.github/workflows/zz_generated.fix_vulnerabilities.yaml', head_branch: 'main',
       head_sha: baseSha, event: 'workflow_dispatch', conclusion: 'success' },
-    files: [{ filename: 'go.mod', status: 'modified', patch: '-old\n+new' }],
+    files: [{ filename: 'go.mod', status: 'modified', patch: '-old\n+new', additions: 1, deletions: 1 }],
     statuses: [status], checks: [], stale: false,
     build: { username: 'giantswarm', reponame: 'example', vcs_revision: sha, status: 'success',
       branch: 'remediate-vulnerabilities-main', workflows: { job_name: 'go-build' } },

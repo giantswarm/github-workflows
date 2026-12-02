@@ -10,7 +10,7 @@ Instead this file uses a date-based structure.
 
 ### Added
 
-- Add an opt-in Nancy controller that dispatches the existing fixer after confirmed CircleCI findings and merges verified remediation commits after CI, using a review-only App bypass. Verify CircleCI jobs directly to support both App and OAuth status authors.
+- Add an opt-in Nancy controller that dispatches the existing fixer after confirmed CircleCI findings and merges verified remediation commits after CI, using a review-only App bypass. Verify CircleCI jobs directly to support both App and OAuth status authors, and reject incomplete patches when validating remediation changes.
 
 - `.github/actionlint.yaml` — the actionlint job of `validate-workflows.yaml` accepts the `ubuntu-26.04` runner label. actionlint 1.7.12, the newest release, does not know it and had failed the job on every pull request since #294 moved the jobs to that runner.
 

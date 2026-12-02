@@ -9,9 +9,15 @@ function safeChanges(files, expectedCount, now = Date.now()) {
   for (const file of files) {
     if (!allowedFiles.has(file.filename) || !['added', 'modified', 'removed'].includes(file.status)
         || typeof file.patch !== 'string') return false;
+    // GitHub can truncate a patch while still returning a string. Every changed
+    // line must be present before the patch can establish a bounded ignore.
+    const lines = file.patch.split('\n');
+    if (!Number.isSafeInteger(file.additions) || !Number.isSafeInteger(file.deletions)
+        || file.additions !== lines.filter(line => line.startsWith('+')).length
+        || file.deletions !== lines.filter(line => line.startsWith('-')).length) return false;
     if (file.filename !== '.nancy-ignore') continue;
-    for (const line of file.patch.split('\n')) {
-      if (!line.startsWith('+') || line.startsWith('+++')) continue;
+    for (const line of lines) {
+      if (!line.startsWith('+')) continue;
       const added = line.slice(1).trim();
       if (!added || added.startsWith('#')) continue;
       const entry = added.match(/^(?:CVE-\d{4}-\d+|GHSA-[\w-]+|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\s+until=(\d{4}-\d{2}-\d{2})(?:\s+#.*)?$/);
@@ -69,7 +75,7 @@ async function merge(repository, { github, circle, mergeGithub, bot, now = Date.
     return 'Commit does not come from a successful trusted base-branch fixer run';
   }
   const files = await allPages(github, `${root}/pulls/${pr.number}/files`);
-  if (!safeChanges(files, pr.changed_files, now())) return 'Unexpected files or unbounded ignores; manual review required';
+  if (!safeChanges(files, pr.changed_files, now())) return 'Unexpected files, incomplete diff, or unbounded ignores; manual review required';
   const checks = await allPages(github, `${root}/commits/${sha}/check-runs?filter=latest`, 'check_runs');
   const statuses = await allPages(github, `${root}/commits/${sha}/statuses`);
   if (!checksGreen(checks, statuses)) return 'Waiting for successful CI on the current remediation commit';
