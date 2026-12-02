@@ -54,9 +54,11 @@ async function merge(repository, { github, mergeGithub, bot, now = Date.now }) {
     return 'PR is not an eligible remediation PR';
   }
   const commits = await allPages(github, `${root}/pulls/${pr.number}/commits`);
+  // createCommitOnBranch fixes the author to the credential owner and uses
+  // GitHub's web-flow committer/signature, not the App as committer.
   if (commits.length !== 1 || commits[0].sha !== sha || commits[0].author?.login !== bot
-      || commits[0].committer?.login !== bot || commits[0].commit.verification?.verified !== true) {
-    return 'PR must contain one verified commit authored and committed by the remediation App';
+      || commits[0].committer?.login !== 'web-flow' || commits[0].commit.verification?.verified !== true) {
+    return 'PR must contain one GitHub-verified commit authored by the remediation App';
   }
   const provenance = commits[0].commit.message.match(/^Nancy-Fixer-Run: ([1-9]\d*)$/m);
   if (!provenance) return 'Commit has no fixer run provenance';

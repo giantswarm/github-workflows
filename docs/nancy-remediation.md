@@ -37,8 +37,9 @@ Before merging it requires:
 
 - An open, non-draft PR authored by the configured App, from the same repository's
   `remediate-vulnerabilities-<default branch>` branch.
-- Exactly one verified commit authored and committed by that App. The fixer uses
-  GitHub's `createCommitOnBranch` API to sign the commit. Its `Nancy-Fixer-Run`
+- Exactly one verified commit authored by that App and committed by GitHub's
+  `web-flow` identity. The fixer uses `createCommitOnBranch` to sign it; the API
+  fixes authorship to the authenticated identity. Its `Nancy-Fixer-Run`
   trailer must identify a successful scheduled or dispatched run of the generated
   fixer on the default branch; the commit's parent must be that run's head SHA.
 - Changes only to root `go.mod`, `go.sum`, or `.nancy-ignore`, with a complete
