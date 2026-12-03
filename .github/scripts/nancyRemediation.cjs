@@ -1,14 +1,14 @@
 const fs = require('node:fs');
 
 const fixer = 'zz_generated.fix_vulnerabilities.yaml';
-const marker = 'NANCY_FINDINGS_CONFIRMED';
 const cooldownMs = 30 * 60 * 1000;
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 function confirmedFindings(log) {
   const plain = log.replace(/\x1b\[[0-9;]*m/g, '');
-  return /^NANCY_FINDINGS_CONFIRMED\r?$/m.test(plain)
-    && /Vulnerable Dependencies\s*┃\s*[1-9]/.test(plain);
+  // Match Marge's cve-fix-on-base rule using existing Nancy output.
+  // The fixer rescans the default branch before publishing any changes.
+  return /Vulnerable Dependencies\s*┃\s*[1-9]/.test(plain);
 }
 
 function circleJob(url, repository) {
@@ -188,5 +188,5 @@ async function main() {
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${result}\n`);
 }
 
-module.exports = { confirmedFindings, circleJob, allPages, verifiedGoBuild, scanEvidence, dispatch, clients, marker };
+module.exports = { confirmedFindings, circleJob, allPages, verifiedGoBuild, scanEvidence, dispatch, clients };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

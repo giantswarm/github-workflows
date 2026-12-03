@@ -8,7 +8,7 @@ const workflow = '11111111-1111-1111-1111-111111111111';
 const job = '22222222-2222-2222-2222-222222222222';
 const event = { state: 'failure', context: 'ci/circleci: go-build', sha,
   sender: { login: 'circleci-app[bot]' }, target_url: `https://app.circleci.com/workflow/${workflow}/job/${job}` };
-const finding = '┃ Vulnerable Dependencies ┃ 1 ┃\nNANCY_FINDINGS_CONFIRMED\n';
+const finding = '┃ Vulnerable Dependencies ┃ 1 ┃\n';
 
 function fixture() {
   const writes = [];
@@ -39,13 +39,15 @@ function fixture() {
   } };
 }
 
-test('only a positive summary together with the orb confirmation is a finding', () => {
+test('Marge\'s positive summary detects findings without an orb marker', () => {
   for (const log of ['', 'CVE-2026-1234', 'Error: guide API request failed',
-    finding.replace('┃ 1 ┃', '┃ 0 ┃'), finding.replace('NANCY_FINDINGS_CONFIRMED', ''), 'NANCY_FINDINGS_CONFIRMED']) {
+    finding.replace('┃ 1 ┃', '┃ 0 ┃'), 'NANCY_FINDINGS_CONFIRMED']) {
     assert.equal(confirmedFindings(log), false, log);
   }
   assert.equal(confirmedFindings(finding), true);
   assert.equal(confirmedFindings(finding.replace('┃ 1 ┃', '┃ 12 ┃')), true);
+  assert.equal(confirmedFindings('\x1b[31m┃ Vulnerable Dependencies\x1b[0m ┃ \x1b[31m1\x1b[0m ┃\r\n'), true);
+  assert.equal(confirmedFindings(`${finding}NANCY_FINDINGS_CONFIRMED\n`), true);
 });
 
 test('supports current UUID and legacy repository-scoped job URLs', () => {
@@ -55,7 +57,7 @@ test('supports current UUID and legacy repository-scoped job URLs', () => {
   assert.throws(() => circleJob('https://circleci.com/gh/other/repo/42', repository));
 });
 
-test('a confirmed PR failure dispatches the existing fixer on the trusted base', async () => {
+test('a marker-free PR failure dispatches the existing fixer on the trusted base', async () => {
   const f = fixture();
   await dispatch(event, repository, f.deps);
   assert.deepEqual(f.writes, [{ path: `/repos/${repository}/actions/workflows/zz_generated.fix_vulnerabilities.yaml/dispatches`,
@@ -64,7 +66,7 @@ test('a confirmed PR failure dispatches the existing fixer on the trusted base',
 
 for (const [name, change] of [
   ['scanner error', f => { f.data.log = 'Error: guide API request failed'; }],
-  ['missing confirmation', f => { f.data.log = finding.replace('NANCY_FINDINGS_CONFIRMED', ''); }],
+  ['zero findings', f => { f.data.log = finding.replace('┃ 1 ┃', '┃ 0 ┃'); }],
   ['fork', f => { f.data.pull.head.repo.full_name = 'outsider/example'; }],
   ['old PR commit', f => { f.data.pull.head.sha = 'b'.repeat(40); }],
   ['remediation branch', f => { f.data.branch = 'remediate-vulnerabilities-main'; }],

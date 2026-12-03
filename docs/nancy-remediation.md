@@ -2,16 +2,19 @@
 
 The generated `zz_generated.nancy_remediation.yaml` caller is opt-in through
 `gen.nancyRemediation: true` in `giantswarm/github`. It uses the same positive
-`Vulnerable Dependencies\s*┃\s*[1-9]` pattern as Marge, together with the orb's
-`NANCY_FINDINGS_CONFIRMED` marker. A failed Go build alone is insufficient.
+`Vulnerable Dependencies\s*┃\s*[1-9]` pattern as Marge, directly from Nancy's
+existing text output. No confirmation marker or architect-orb upgrade is required.
+A failed Go build alone is insufficient.
 
 ## Detection and dispatch
 
 The controller accepts CircleCI's failed `ci/circleci: go-*` statuses, resolves
 modern UUID or legacy job URLs, verifies the repository and commit SHA, and reads
-only the failed Nancy step. Truncated logs, scanner errors, zero findings, failed
-dependency enumeration, forks, stale PR heads, and remediation branches do not
-trigger a fix. Public CircleCI projects need no token; private projects can pass
+only the failed Nancy step. Truncated logs, errors without a positive summary,
+zero findings, forks, stale PR heads, and remediation branches do not trigger a
+fix. A positive summary can come from a partial dependency enumeration; it is a
+trigger to rescan the default branch, not proof that the original scan was complete.
+Public CircleCI projects need no token; private projects can pass
 the optional `CIRCLECI_TOKEN` secret. Signed log URLs receive no credentials.
 Both GitHub App and OAuth integrations work: OAuth statuses can be posted as a
 human user. The controller verifies the repository, SHA, job name, and result
@@ -67,17 +70,17 @@ Nancy PRs this workflow merges. Additional organization rulesets still apply.
 
 ## Rollout and rollback
 
-Implementation dependencies: giantswarm/architect-orb#1088,
-giantswarm/github-workflows#398, giantswarm/devctl#3822, and giantswarm/github#7447.
+Implementation dependencies: giantswarm/github-workflows#398,
+giantswarm/devctl#3822, and giantswarm/github#7447.
 
-1. Merge the shared workflows and the orb confirmation-marker change; publish
-   the orb through its normal release workflow.
+1. Merge the shared workflows. Existing Nancy output provides the detection
+   signal, so no orb release or consumer orb upgrade is needed.
 2. Release devctl with `--nancy-remediation` and `--nancy-app-id`, update the
    `giantswarm/github` devctl pin, schema, generator and reconciler wiring.
 3. Use `devctl repo update klaus-gateway --set gen.nancyRemediation=true --dry-run`
    to review the pilot declaration, then submit it through Repo Manager. Its
    current deployed schema cannot accept this field until step 2 lands.
-4. Merge the generated pilot callers and update its orb. Close or manually
+4. Merge the generated pilot callers. Close or manually
    review older remediation PRs with native auto-merge armed **before** granting
    Herald the review bypass. Reconciliation may run before align-files, so do not
    land the opt-in while an old auto-merge PR is pending.
