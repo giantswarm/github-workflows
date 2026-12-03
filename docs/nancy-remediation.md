@@ -90,6 +90,23 @@ giantswarm/github-workflows#398, giantswarm/devctl#3822, and giantswarm/github#7
    removes the controller and review bypass on regeneration/reconciliation.
    The weekly fixer continues opening PRs through its existing review policy.
 
+## Recovering a conflicted remediation PR
+
+The fixer preserves an existing remediation PR, including one that conflicts
+with the base. It does not rebase or replace that PR automatically. Inspect the
+competing changes and record the old PR and signed commit, then close the stale
+PR and manually run `zz_generated.fix_vulnerabilities.yaml` on the current
+default branch, with its `branch` input set to that same branch. The fixer
+rescans the current base and publishes a fresh signed commit when fixes remain.
+If the competing change already resolved the findings, it reports no changes
+and opens no replacement PR.
+
+Resolve the conflict through this fresh fixer run rather than pushing a human
+resolution onto the bot branch: guarded merging requires the single signed
+commit and its successful fixer-run provenance. Keep any unrelated work from
+the old PR separately before closing it. The scheduled fixer can also perform
+the rescan after the stale PR is closed.
+
 Local validation:
 
 ```sh
