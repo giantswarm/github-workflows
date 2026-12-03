@@ -64,6 +64,19 @@ test('a marker-free PR failure dispatches the existing fixer on the trusted base
     method: 'POST', body: { ref: 'main', inputs: { branch: 'main' } } }]);
 });
 
+test('dispatch uses the App client so the fixer can emit its completion event', async () => {
+  const f = fixture();
+  const appWrites = [];
+  f.deps.dispatchGithub = async (path, options) => { appWrites.push({ path, ...options }); };
+  await dispatch(event, repository, f.deps);
+  assert.equal(f.writes.length, 0, 'the read client must never dispatch with GITHUB_TOKEN');
+  assert.deepEqual(appWrites, [{ path: `/repos/${repository}/actions/workflows/zz_generated.fix_vulnerabilities.yaml/dispatches`,
+    method: 'POST', body: { ref: 'main', inputs: { branch: 'main' } } }]);
+  f.deps.dispatchGithub = async () => { throw new Error('App dispatch refused'); };
+  await assert.rejects(dispatch(event, repository, f.deps), /App dispatch refused/);
+  assert.equal(f.writes.length, 0, 'there is no fallback to the workflow token');
+});
+
 for (const [name, change] of [
   ['scanner error', f => { f.data.log = 'Error: guide API request failed'; }],
   ['zero findings', f => { f.data.log = finding.replace('┃ 1 ┃', '┃ 0 ┃'); }],

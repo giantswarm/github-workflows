@@ -45,7 +45,10 @@ and custom workflows. It excludes the controller and reusable-only workflows,
 and refreshes names after renames or removals. Run generation after adding or
 renaming custom CI. Completion events are filtered to the same repository's
 current remediation branch or its default-branch fixer. The latter handles CI
-finishing before the fixer records successful provenance. An event only wakes
+finishing before the fixer records successful provenance. Dispatch uses a
+short-lived Herald App token scoped to Actions write; dispatching with
+`GITHUB_TOKEN` suppresses the downstream fixer completion event. The normal
+workflow token is read-only. An event only wakes
 the guard; it never substitutes for querying the PR's current head and checks.
 
 If an API failure or a GitHub refusal leaves an otherwise-ready PR open with no
