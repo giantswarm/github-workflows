@@ -35,9 +35,22 @@ an existing remediation PR unchanged. The weekly/manual discovery paths remain.
 
 Opted-in fixer callers set `guarded_merge: true`, disabling native auto-merge.
 The controller runs after successful CircleCI statuses, external check runs,
-and on a fifteen-minute merge-only schedule. GitHub Actions' own `check_run`
-events do not trigger another workflow; the schedule catches those checks when
-they finish last and retries merges GitHub previously refused.
+and `workflow_run: completed` events. There is no controller cron or long-running
+wait. GitHub Actions' own `check_run` events do not trigger another workflow, so
+Actions completion uses `workflow_run` instead. The weekly fixer schedule remains.
+
+After each workflow generation pass, devctl derives the watched workflow names
+from the repository's workflow files, including separately generated pre-commit
+and custom workflows. It excludes the controller and reusable-only workflows,
+and refreshes names after renames or removals. Run generation after adding or
+renaming custom CI. Completion events are filtered to the same repository's
+current remediation branch or its default-branch fixer. The latter handles CI
+finishing before the fixer records successful provenance. An event only wakes
+the guard; it never substitutes for querying the PR's current head and checks.
+
+If an API failure or a GitHub refusal leaves an otherwise-ready PR open with no
+further CI events, rerun the failed controller or dispatch it manually. There is
+no periodic recovery loop. All merge validation runs again on each attempt.
 
 Before merging it requires:
 

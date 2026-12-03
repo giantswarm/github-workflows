@@ -44,10 +44,25 @@ function checksGreen(checks, statuses) {
     && checks.every(c => c.status === 'completed' && ['success', 'neutral', 'skipped'].includes(c.conclusion));
 }
 
-async function merge(repository, { github, circle, mergeGithub, bot, now = Date.now }) {
+function eligibleMergeEvent(name, event, repository, base) {
+  if (name === 'workflow_dispatch') return true;
+  if (name === 'status') return event.state === 'success';
+  if (name === 'check_run') return event.action === 'completed';
+  if (name !== 'workflow_run' || event.action !== 'completed') return false;
+  const run = event.workflow_run;
+  if (run?.head_repository?.full_name !== repository
+      || run.path === '.github/workflows/zz_generated.nancy_remediation.yaml') return false;
+  return run.head_branch === `remediate-vulnerabilities-${base}`
+    || (run.head_branch === base && run.path === '.github/workflows/zz_generated.fix_vulnerabilities.yaml');
+}
+
+async function merge(repository, { github, circle, mergeGithub, bot, now = Date.now, trigger }) {
   const root = `/repos/${repository}`;
   const repo = await github(root);
   const base = repo.default_branch;
+  if (trigger && !eligibleMergeEvent(trigger.name, trigger.event, repository, base)) {
+    return 'No relevant remediation completion event';
+  }
   const head = `remediate-vulnerabilities-${base}`;
   const candidates = await allPages(github, `${root}/pulls?state=open&base=${encodeURIComponent(base)}&head=${encodeURIComponent(`${repo.owner.login}:${head}`)}`);
   if (!candidates.length) return 'No open remediation PR';
@@ -106,10 +121,12 @@ async function main() {
     ...clients({ githubToken: process.env.GH_TOKEN, circleToken: process.env.CIRCLECI_TOKEN }),
     mergeGithub: clients({ githubToken: process.env.MERGE_TOKEN }).github,
     bot: process.env.REMEDIATION_BOT,
+    trigger: { name: process.env.GITHUB_EVENT_NAME,
+      event: JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) },
   });
   console.log(result);
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${result}\n`);
 }
 
-module.exports = { safeChanges, checksGreen, merge };
+module.exports = { safeChanges, checksGreen, eligibleMergeEvent, merge };
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });

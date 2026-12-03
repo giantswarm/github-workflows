@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { safeChanges, checksGreen, merge } = require('./mergeNancy.cjs');
+const { safeChanges, checksGreen, eligibleMergeEvent, merge } = require('./mergeNancy.cjs');
 const { publish } = require('./publishNancy.cjs');
 
 const now = Date.parse('2026-12-02T12:00:00Z');
@@ -87,6 +87,62 @@ function fixture() {
     mergeGithub: async (path, options) => { writes.push({ path, ...options }); return { merged: true }; },
   } };
 }
+
+const completion = (branch = 'remediate-vulnerabilities-main', path = '.github/workflows/zz_generated.pre-commit.yaml') => ({
+  name: 'workflow_run', event: { action: 'completed', workflow_run: {
+    head_branch: branch, path, head_repository: { full_name: repository },
+  } },
+});
+
+test('only same-repository remediation CI or the base fixer completion wakes merging', () => {
+  for (const trigger of [completion(), completion('main', '.github/workflows/zz_generated.fix_vulnerabilities.yaml')]) {
+    assert.equal(eligibleMergeEvent(trigger.name, trigger.event, repository, 'main'), true);
+  }
+  const fork = completion(); fork.event.workflow_run.head_repository.full_name = 'outsider/example';
+  const unfinished = completion(); unfinished.event.action = 'in_progress';
+  for (const trigger of [fork, unfinished, completion('main'), completion('feature'),
+    completion('remediate-vulnerabilities-old-base'),
+    completion('remediate-vulnerabilities-main', '.github/workflows/zz_generated.nancy_remediation.yaml'),
+    { name: 'schedule', event: {} }]) {
+    assert.equal(eligibleMergeEvent(trigger.name, trigger.event, repository, 'main'), false);
+  }
+});
+
+for (const scenario of ['CircleCI last', 'Actions last', 'fixer last', 'failed Actions rerun']) {
+  test(`completion order: ${scenario} waits then validates the current commit`, async () => {
+    const f = fixture();
+    f.deps.trigger = completion();
+    if (scenario === 'CircleCI last') f.data.statuses = [{ ...status, state: 'pending' }];
+    if (scenario === 'Actions last') f.data.checks = [{ status: 'in_progress', conclusion: null }];
+    if (scenario === 'fixer last') f.data.run.conclusion = null;
+    if (scenario === 'failed Actions rerun') f.data.checks = [{ status: 'completed', conclusion: 'failure' }];
+    await merge(repository, f.deps);
+    assert.equal(f.writes.length, 0, 'a completed workflow is not proof of overall readiness');
+    f.data.statuses = [status];
+    f.data.checks = [{ status: 'completed', conclusion: 'success' }];
+    f.data.run.conclusion = 'success';
+    if (scenario === 'CircleCI last') f.deps.trigger = { name: 'status', event: { state: 'success' } };
+    if (scenario === 'fixer last') f.deps.trigger = completion('main', '.github/workflows/zz_generated.fix_vulnerabilities.yaml');
+    assert.match(await merge(repository, f.deps), /Merged remediation PR/);
+    assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].body.sha, sha);
+  });
+}
+
+test('an unrelated completion does not inspect or merge a ready remediation PR', async () => {
+  const f = fixture(); f.deps.trigger = completion('main');
+  assert.match(await merge(repository, f.deps), /No relevant/);
+  assert.equal(f.writes.length, 0);
+});
+
+test('a late successful event for an old commit cannot approve a pending current head', async () => {
+  const f = fixture(); f.deps.trigger = completion();
+  f.deps.trigger.event.workflow_run.head_sha = baseSha;
+  f.deps.trigger.event.workflow_run.conclusion = 'success';
+  f.data.checks = [{ status: 'in_progress', conclusion: null }];
+  assert.match(await merge(repository, f.deps), /Waiting for successful CI/);
+  assert.equal(f.writes.length, 0);
+});
 
 test('merges only the validated SHA using the App identity', async () => {
   const f = fixture();

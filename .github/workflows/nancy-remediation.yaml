@@ -13,7 +13,7 @@ on:
 
 permissions: {}
 
-# Serialize status bursts and the merge fallback within each calling repository.
+# Serialize completion events within each calling repository.
 concurrency:
   group: nancy-remediation-controller
   queue: max
@@ -44,10 +44,11 @@ jobs:
         run: node .github/scripts/nancyRemediation.cjs
 
   merge:
-    # Actions check_run events do not trigger another Actions workflow. The schedule
-    # catches checks finishing after CircleCI, missed statuses, and delayed runs.
+    # workflow_run covers Actions finishing last and the fixer's provenance
+    # becoming successful after its PR checks. No scheduled polling is needed.
     if: >-
-      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.action == 'completed') ||
       (github.event_name == 'status' && github.event.state == 'success') ||
       (github.event_name == 'check_run' && github.event.action == 'completed')
     runs-on: ubuntu-26.04
