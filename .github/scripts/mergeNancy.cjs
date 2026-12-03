@@ -85,7 +85,7 @@ async function merge(repository, { github, circle, mergeGithub, bot, now = Date.
   if (!provenance) return 'Commit has no fixer run provenance';
   const run = await github(`${root}/actions/runs/${provenance[1]}`);
   if (run.path !== '.github/workflows/zz_generated.fix_vulnerabilities.yaml' || run.head_branch !== base
-      || !['schedule', 'workflow_dispatch'].includes(run.event) || run.conclusion !== 'success'
+      || !['schedule', 'workflow_dispatch', 'repository_dispatch'].includes(run.event) || run.conclusion !== 'success'
       || commits[0].parents?.length !== 1 || commits[0].parents[0].sha !== run.head_sha) {
     return 'Commit does not come from a successful trusted base-branch fixer run';
   }

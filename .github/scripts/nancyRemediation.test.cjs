@@ -60,8 +60,8 @@ test('supports current UUID and legacy repository-scoped job URLs', () => {
 test('a marker-free PR failure dispatches the existing fixer on the trusted base', async () => {
   const f = fixture();
   await dispatch(event, repository, f.deps);
-  assert.deepEqual(f.writes, [{ path: `/repos/${repository}/actions/workflows/zz_generated.fix_vulnerabilities.yaml/dispatches`,
-    method: 'POST', body: { ref: 'main', inputs: { branch: 'main' } } }]);
+  assert.deepEqual(f.writes, [{ path: `/repos/${repository}/dispatches`,
+    method: 'POST', body: { event_type: 'nancy-remediation' } }]);
 });
 
 test('dispatch uses the App client so the fixer can emit its completion event', async () => {
@@ -70,8 +70,8 @@ test('dispatch uses the App client so the fixer can emit its completion event', 
   f.deps.dispatchGithub = async (path, options) => { appWrites.push({ path, ...options }); };
   await dispatch(event, repository, f.deps);
   assert.equal(f.writes.length, 0, 'the read client must never dispatch with GITHUB_TOKEN');
-  assert.deepEqual(appWrites, [{ path: `/repos/${repository}/actions/workflows/zz_generated.fix_vulnerabilities.yaml/dispatches`,
-    method: 'POST', body: { ref: 'main', inputs: { branch: 'main' } } }]);
+  assert.deepEqual(appWrites, [{ path: `/repos/${repository}/dispatches`,
+    method: 'POST', body: { event_type: 'nancy-remediation' } }]);
   f.deps.dispatchGithub = async () => { throw new Error('App dispatch refused'); };
   await assert.rejects(dispatch(event, repository, f.deps), /App dispatch refused/);
   assert.equal(f.writes.length, 0, 'there is no fallback to the workflow token');

@@ -21,8 +21,9 @@ human user. The controller verifies the repository, SHA, job name, and result
 against CircleCI's API instead of relying on the GitHub status author's login.
 
 Only the default branch and current same-repository PRs targeting it qualify.
-The existing fixer is dispatched with both `ref` and `inputs.branch` set to the
-default branch. It rescans the base; findings confined to a feature branch need a
+The opted-in fixer listens for the named `nancy-remediation`
+`repository_dispatch` event, which GitHub runs on the default branch. The event
+contains no caller-selected ref or branch. It rescans the base; findings confined to a feature branch need a
 separate PR fix and produce no base-branch remediation PR. Maintenance branches
 remain available through the existing manual fixer dispatch.
 
@@ -46,7 +47,8 @@ and refreshes names after renames or removals. Run generation after adding or
 renaming custom CI. Completion events are filtered to the same repository's
 current remediation branch or its default-branch fixer. The latter handles CI
 finishing before the fixer records successful provenance. Dispatch uses a
-short-lived Herald App token scoped to Actions write; dispatching with
+short-lived Herald App token scoped to Contents write (already granted for
+publication); dispatching with
 `GITHUB_TOKEN` suppresses the downstream fixer completion event. The normal
 workflow token is read-only. An event only wakes
 the guard; it never substitutes for querying the PR's current head and checks.
@@ -62,7 +64,7 @@ Before merging it requires:
 - Exactly one verified commit authored by that App and committed by GitHub's
   `web-flow` identity. The fixer uses `createCommitOnBranch` to sign it; the API
   fixes authorship to the authenticated identity. Its `Nancy-Fixer-Run`
-  trailer must identify a successful scheduled or dispatched run of the generated
+  trailer must identify a successful scheduled, manually dispatched, or repository-dispatched run of the generated
   fixer on the default branch; the commit's parent must be that run's head SHA.
 - Changes only to root `go.mod`, `go.sum`, or `.nancy-ignore`, with a complete
   diff. Every added ignore must name an advisory and expire after today and within

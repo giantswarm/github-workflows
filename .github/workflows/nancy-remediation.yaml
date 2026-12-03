@@ -43,7 +43,7 @@ jobs:
         with:
           client-id: ${{ secrets.HERALD_APP_ID }}
           private-key: ${{ secrets.HERALD_APP_KEY }}
-          permission-actions: write
+          permission-contents: write
       - name: Confirm Nancy findings and dispatch the base-branch fixer
         env:
           GH_TOKEN: ${{ github.token }}

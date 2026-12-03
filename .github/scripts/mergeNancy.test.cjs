@@ -150,6 +150,13 @@ test('merges only the validated SHA using the App identity', async () => {
   assert.deepEqual(f.writes, [{ path: `/repos/${repository}/pulls/7/merge`, method: 'PUT', body: { merge_method: 'squash', sha } }]);
 });
 
+test('App repository dispatch establishes trusted fixer provenance', async () => {
+  const f = fixture(); f.data.run.event = 'repository_dispatch';
+  f.deps.trigger = completion('main', '.github/workflows/zz_generated.fix_vulnerabilities.yaml');
+  assert.match(await merge(repository, f.deps), /Merged remediation PR/);
+  assert.equal(f.writes.length, 1);
+});
+
 test('OAuth status authors qualify when CircleCI confirms the successful job', async () => {
   const f = fixture(); f.data.statuses = [{ ...status, creator: { login: 'oauth-user' } }];
   assert.match(await merge(repository, f.deps), /Merged remediation PR/);

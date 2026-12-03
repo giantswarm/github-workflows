@@ -127,8 +127,10 @@ async function dispatch(event, repository, deps) {
   if (runs.some(run => run.status !== 'completed' || now() - Date.parse(run.created_at) < cooldownMs)) {
     return 'The fixer is already running or ran within the last 30 minutes';
   }
-  await dispatchGithub(`${root}/actions/workflows/${fixer}/dispatches`, {
-    method: 'POST', body: { ref: base, inputs: { branch: base } },
+  // repository_dispatch runs the opted-in caller on the default branch and
+  // needs only the Contents write permission Herald already uses to publish.
+  await dispatchGithub(`${root}/dispatches`, {
+    method: 'POST', body: { event_type: 'nancy-remediation' },
   });
   return `Dispatched the fixer on ${base}; it rescans that branch and opens no PR for findings confined to the failing PR`;
 }
