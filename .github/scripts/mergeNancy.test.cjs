@@ -153,11 +153,37 @@ test('publication binds one signed commit to its base and workflow run, without 
   assert.equal(graphql[0].body.variables.input.message.body, 'Nancy-Fixer-Run: 42');
 });
 
-test('an open remediation PR prevents publication from replacing a checked commit', async () => {
+for (const guarded of [false, true]) test(`an open remediation PR prevents publication from replacing a checked commit (guarded=${guarded})`, async () => {
   const calls = [];
   await publish(repository, 'main', baseSha, '42', { additions: [{}], deletions: [] }, async (path, options) => {
     calls.push({ path, options }); return [{ number: 7 }];
-  }, true);
+  }, guarded);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].options, undefined);
+});
+
+for (const available of [true, false]) test(`the default publisher preserves native auto-merge (available=${available})`, async () => {
+  const calls = [];
+  const github = async (path, options) => {
+    calls.push({ path, ...options });
+    if (!options) return [];
+    if (path.endsWith('/pulls')) return { number: 7, node_id: 'PR_7' };
+    if (path === '/graphql' && options.body.query.includes('createCommitOnBranch')) {
+      return { data: { createCommitOnBranch: { commit: { oid: sha } } } };
+    }
+    if (path === '/graphql') return available
+      ? { data: { enablePullRequestAutoMerge: { pullRequest: { number: 7 } } } }
+      : { errors: [{ message: 'Auto-merge is not enabled for this repository' }] };
+    return {};
+  };
+  const result = await publish(repository, 'main', baseSha, '42',
+    { additions: [{ path: 'go.mod', contents: 'bW9kdWxlIGV4YW1wbGU=' }], deletions: [] }, github);
+  assert.match(result, available ? /enabled native auto-merge/ : /native auto-merge is unavailable/);
+  const graphql = calls.filter(c => c.path === '/graphql');
+  assert.equal(graphql.length, 2);
+  assert.equal(graphql[0].body.variables.input.expectedHeadOid, baseSha);
+  assert.match(graphql[1].body.query, /enablePullRequestAutoMerge/);
+  assert.deepEqual(graphql[1].body.variables, { id: 'PR_7' });
+  assert.equal(calls.filter(c => c.path.endsWith('/pulls')).length, 1);
+  assert.equal(calls.some(c => c.path.endsWith('/merge') || c.path.endsWith('/reviews')), false);
 });
