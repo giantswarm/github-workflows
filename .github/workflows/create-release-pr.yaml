@@ -221,11 +221,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '26'
-      - uses: borales/actions-yarn@3766bb1335b98fb13c60eaf358fe20811b730a88 # v5.0.0
+      - uses: borales/actions-yarn@4766b9233ed7c83dde7b757978326f561ff7ec3c # v6.0.0
         with:
           cmd: install
       - name: Prepare release PR
-        uses: borales/actions-yarn@3766bb1335b98fb13c60eaf358fe20811b730a88 # v5.0.0
+        uses: borales/actions-yarn@4766b9233ed7c83dde7b757978326f561ff7ec3c # v6.0.0
         with:
           cmd: release
         env:
