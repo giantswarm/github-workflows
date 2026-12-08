@@ -34,7 +34,7 @@ on:
         description: Private key of the giantswarm-release GitHub App, passed to the update-chart workflow.
         required: false
       TAYLORBOT_GITHUB_ACTION:
-        description: Deprecated taylorbot token, passed to the update-chart workflow when the giantswarm-release App secrets are not (giantswarm/giantswarm#2280).
+        description: Not used any more, taylorbot was removed (giantswarm/giantswarm#2280). Still declared so that an old caller passing it fails with an error naming the fix instead of an invalid-secret error.
         required: false
 
 permissions: {}
@@ -82,6 +82,21 @@ jobs:
           if grep -qx 'ci/version-locked' <<< "${labels}"; then
             echo "locked=true" >> "$GITHUB_OUTPUT"
             echo "The \`${UPDATE_BRANCH}\` PR is labelled \`ci/version-locked\`. Skipping the upstream sync." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Before prepare-update-branch force-pushes the update branch: a caller without
+      # the App secrets would otherwise fail only in update-chart and leave the branch
+      # rebuilt without the Giant Swarm delta. It catches missing secrets, not a wrong key.
+      - name: Check release credentials
+        if: steps.lock.outputs.locked != 'true'
+        env:
+          HAS_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID != '' }}
+          HAS_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "${HAS_CLIENT_ID}" != "true" || "${HAS_PRIVATE_KEY}" != "true" ]]; then
+            echo "::error::Pass both RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY to this workflow. A caller that still passes TAYLORBOT_GITHUB_ACTION predates the removal of taylorbot (giantswarm/giantswarm#2280): run devctl gen workflows, or change the two secrets in this branch's zz_generated caller."
+            exit 1
           fi
 
   prepare-update-branch:
@@ -137,7 +152,6 @@ jobs:
     secrets:
       RELEASE_BOT_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
       RELEASE_BOT_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY }}
-      TAYLORBOT_GITHUB_ACTION: ${{ secrets.TAYLORBOT_GITHUB_ACTION }}
     permissions:
       contents: write
 
