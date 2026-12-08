@@ -35,7 +35,7 @@ on:
         description: Private key of the giantswarm-release GitHub App.
         required: false
       TAYLORBOT_GITHUB_ACTION:
-        description: Deprecated taylorbot token, used only when the giantswarm-release App secrets are not passed (giantswarm/giantswarm#2280).
+        description: Not used any more, taylorbot was removed (giantswarm/giantswarm#2280). Still declared so that an old caller passing it fails with an error naming the fix instead of an invalid-secret error.
         required: false
 
 permissions: {}
@@ -58,28 +58,7 @@ jobs:
       base: ${{ steps.gather_facts.outputs.base }}
       skip: ${{ steps.own_commit.outputs.skip == 'true' || steps.pr_exists.outputs.skip == 'true' }}
       pr_exists: ${{ steps.pr_exists.outputs.pr_exists }}
-      use_app: ${{ steps.credentials.outputs.use_app }}
     steps:
-      - name: Check release credentials
-        id: credentials
-        env:
-          HAS_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID != '' }}
-          HAS_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY != '' }}
-          HAS_TAYLORBOT_TOKEN: ${{ secrets.TAYLORBOT_GITHUB_ACTION != '' }}
-        run: |
-          set -euo pipefail
-          if [[ "${HAS_CLIENT_ID}" == "true" && "${HAS_PRIVATE_KEY}" == "true" ]]; then
-            echo "use_app=true" >> "$GITHUB_OUTPUT"
-          elif [[ "${HAS_CLIENT_ID}" == "true" || "${HAS_PRIVATE_KEY}" == "true" ]]; then
-            echo "::error::Only one of RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY is passed. Pass both."
-            exit 1
-          elif [[ "${HAS_TAYLORBOT_TOKEN}" == "true" ]]; then
-            echo "::warning::No giantswarm-release App secrets passed, using the deprecated taylorbot token (giantswarm/giantswarm#2280). Regenerate the workflows with devctl."
-            echo "use_app=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Pass RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY (or the deprecated TAYLORBOT_GITHUB_ACTION) to this workflow."
-            exit 1
-          fi
       - name: Gather facts
         id: gather_facts
         # Refs come in through env, never as ${{ }} in the script: a ref name may contain
@@ -152,9 +131,20 @@ jobs:
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check release credentials
+        if: ${{ steps.own_commit.outputs.skip != 'true' }}
+        env:
+          HAS_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID != '' }}
+          HAS_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "${HAS_CLIENT_ID}" != "true" || "${HAS_PRIVATE_KEY}" != "true" ]]; then
+            echo "::error::Pass both RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY to this workflow. A caller that still passes TAYLORBOT_GITHUB_ACTION predates the removal of taylorbot (giantswarm/giantswarm#2280): run devctl gen workflows, or change the two secrets in this branch's zz_generated caller."
+            exit 1
+          fi
       - name: Generate release token
         id: release_token
-        if: ${{ steps.credentials.outputs.use_app == 'true' && steps.own_commit.outputs.skip != 'true' }}
+        if: ${{ steps.own_commit.outputs.skip != 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
@@ -167,7 +157,7 @@ jobs:
         id: pr_exists
         if: ${{ steps.own_commit.outputs.skip != 'true' }}
         env:
-          GITHUB_TOKEN: "${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}"
+          GITHUB_TOKEN: "${{ steps.release_token.outputs.token }}"
           UPDATE_EXISTING: ${{ inputs.update_existing }}
           BRANCH: ${{ steps.gather_facts.outputs.branch }}
           REPOSITORY: ${{ github.repository }}
@@ -256,7 +246,6 @@ jobs:
           make update-chart APPLICATION="${chart}"
       - name: Generate release token
         id: release_token
-        if: ${{ needs.gather_facts.outputs.use_app == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
@@ -266,20 +255,14 @@ jobs:
           permission-issues: write
       - name: Set up git identity
         env:
-          USE_APP: ${{ needs.gather_facts.outputs.use_app }}
           APP_SLUG: ${{ steps.release_token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.release_token.outputs.token }}
         run: |
-          if [[ "${USE_APP}" == "true" ]]; then
-            # The noreply email needs the bot's user id, the API knows it from the App slug.
-            bot_name="${APP_SLUG}[bot]"
-            bot_id="$(gh api "/users/${bot_name}" --jq .id)"
-            git config --local user.name "${bot_name}"
-            git config --local user.email "${bot_id}+${bot_name}@users.noreply.github.com"
-          else
-            git config --local user.email "dev@giantswarm.io"
-            git config --local user.name "taylorbot"
-          fi
+          # The noreply email needs the bot's user id, the API knows it from the App slug.
+          bot_name="${APP_SLUG}[bot]"
+          bot_id="$(gh api "/users/${bot_name}" --jq .id)"
+          git config --local user.name "${bot_name}"
+          git config --local user.email "${bot_id}+${bot_name}@users.noreply.github.com"
       - name: Create update commit
         id: commit
         env:
@@ -297,14 +280,14 @@ jobs:
       - name: Push changes
         if: steps.commit.outputs.committed == 'true'
         env:
-          remote_repo: "https://x-access-token:${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}@github.com/${{ github.repository }}.git"
+          remote_repo: "https://x-access-token:${{ steps.release_token.outputs.token }}@github.com/${{ github.repository }}.git"
           BRANCH: ${{ needs.gather_facts.outputs.branch }}
         run: |
           git push "${remote_repo}" "HEAD:${BRANCH}"
       - name: Ensure automated-update label exists
         if: needs.gather_facts.outputs.pr_exists != 'true'
         env:
-          GITHUB_TOKEN: "${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}"
+          GITHUB_TOKEN: "${{ steps.release_token.outputs.token }}"
           REPOSITORY: ${{ github.repository }}
         run: |
           gh label create automated-update \
@@ -315,7 +298,7 @@ jobs:
       - name: Update PR
         if: needs.gather_facts.outputs.pr_exists != 'true'
         env:
-          GITHUB_TOKEN: "${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}"
+          GITHUB_TOKEN: "${{ steps.release_token.outputs.token }}"
           base: "${{ needs.gather_facts.outputs.base }}"
           head: "${{ needs.gather_facts.outputs.branch }}"
           ACTOR: ${{ github.actor }}

@@ -19,7 +19,7 @@ on:
         description: Private key of the giantswarm-release GitHub App.
         required: false
       TAYLORBOT_GITHUB_ACTION:
-        description: Deprecated taylorbot token, used only when the giantswarm-release App secrets are not passed (giantswarm/giantswarm#2280).
+        description: Not used any more, taylorbot was removed (giantswarm/giantswarm#2280). Still declared so that an old caller passing it fails with an error naming the fix instead of an invalid-secret error.
         required: false
 
 permissions: {}
@@ -42,7 +42,6 @@ jobs:
       project_go_path: ${{ steps.get_project_go_path.outputs.path }}
       version: ${{ steps.get_version.outputs.version }}
       is_rc: ${{ steps.get_version.outputs.is_rc }}
-      use_app: ${{ steps.credentials.outputs.use_app }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -94,24 +93,14 @@ jobs:
           echo "version=${version}" >> $GITHUB_OUTPUT
           echo "is_rc=${is_rc}" >> $GITHUB_OUTPUT
       - name: Check release credentials
-        id: credentials
         if: ${{ steps.get_version.outputs.version != '' }}
         env:
           HAS_CLIENT_ID: ${{ secrets.RELEASE_BOT_CLIENT_ID != '' }}
           HAS_PRIVATE_KEY: ${{ secrets.RELEASE_BOT_PRIVATE_KEY != '' }}
-          HAS_TAYLORBOT_TOKEN: ${{ secrets.TAYLORBOT_GITHUB_ACTION != '' }}
         run: |
           set -euo pipefail
-          if [[ "${HAS_CLIENT_ID}" == "true" && "${HAS_PRIVATE_KEY}" == "true" ]]; then
-            echo "use_app=true" >> "$GITHUB_OUTPUT"
-          elif [[ "${HAS_CLIENT_ID}" == "true" || "${HAS_PRIVATE_KEY}" == "true" ]]; then
-            echo "::error::Only one of RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY is passed. Pass both."
-            exit 1
-          elif [[ "${HAS_TAYLORBOT_TOKEN}" == "true" ]]; then
-            echo "::warning::No giantswarm-release App secrets passed, using the deprecated taylorbot token (giantswarm/giantswarm#2280). Regenerate the workflows with devctl."
-            echo "use_app=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Pass RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY (or the deprecated TAYLORBOT_GITHUB_ACTION) to this workflow."
+          if [[ "${HAS_CLIENT_ID}" != "true" || "${HAS_PRIVATE_KEY}" != "true" ]]; then
+            echo "::error::Pass both RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY to this workflow. A caller that still passes TAYLORBOT_GITHUB_ACTION predates the removal of taylorbot (giantswarm/giantswarm#2280): run devctl gen workflows, or change the two secrets in this branch's zz_generated caller."
             exit 1
           fi
       - name: Checkout code
@@ -188,7 +177,6 @@ jobs:
           fi
       - name: Generate release token
         id: release_token
-        if: ${{ needs.gather_facts.outputs.use_app == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
@@ -197,20 +185,14 @@ jobs:
           permission-pull-requests: write
       - name: Set up git identity
         env:
-          USE_APP: ${{ needs.gather_facts.outputs.use_app }}
           APP_SLUG: ${{ steps.release_token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.release_token.outputs.token }}
         run: |
-          if [[ "${USE_APP}" == "true" ]]; then
-            # The noreply email needs the bot's user id, the API knows it from the App slug.
-            bot_name="${APP_SLUG}[bot]"
-            bot_id="$(gh api "/users/${bot_name}" --jq .id)"
-            git config --local user.name "${bot_name}"
-            git config --local user.email "${bot_id}+${bot_name}@users.noreply.github.com"
-          else
-            git config --local user.email "dev@giantswarm.io"
-            git config --local user.name "taylorbot"
-          fi
+          # The noreply email needs the bot's user id, the API knows it from the App slug.
+          bot_name="${APP_SLUG}[bot]"
+          bot_id="$(gh api "/users/${bot_name}" --jq .id)"
+          git config --local user.name "${bot_name}"
+          git config --local user.email "${bot_id}+${bot_name}@users.noreply.github.com"
       - name: Commit changes
         env:
           PROJECT_GO_PATH: ${{ needs.gather_facts.outputs.project_go_path }}
@@ -222,14 +204,14 @@ jobs:
       - name: Push changes
         env:
           REMOTE_REPO:
-            "https://x-access-token:${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}@github.com/${{
+            "https://x-access-token:${{ steps.release_token.outputs.token }}@github.com/${{
             github.repository }}.git"
           branch: "${{ github.ref }}-version-bump"
         run: |
           git push "${REMOTE_REPO}" "HEAD:${branch}"
       - name: Create PR
         env:
-          GITHUB_TOKEN: "${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}"
+          GITHUB_TOKEN: "${{ steps.release_token.outputs.token }}"
           base: "${{ github.ref }}"
           branch: "${{ github.ref }}-version-bump"
           version: "${{ needs.gather_facts.outputs.version }}"
@@ -240,7 +222,7 @@ jobs:
             --base "${base}" --head "${branch}" --reviewer "${ACTOR}"
       - name: Enable auto-merge for PR
         env:
-          GITHUB_TOKEN: "${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}"
+          GITHUB_TOKEN: "${{ steps.release_token.outputs.token }}"
           GH_REPO: "${{ github.repository }}"
           branch: "${{ github.ref }}-version-bump"
         run: |
@@ -309,7 +291,6 @@ jobs:
           } >> "$GITHUB_OUTPUT"
       - name: Generate release token
         id: release_token
-        if: ${{ needs.gather_facts.outputs.use_app == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
@@ -317,20 +298,14 @@ jobs:
           permission-contents: write
       - name: Set up git identity
         env:
-          USE_APP: ${{ needs.gather_facts.outputs.use_app }}
           APP_SLUG: ${{ steps.release_token.outputs.app-slug }}
           GH_TOKEN: ${{ steps.release_token.outputs.token }}
         run: |
-          if [[ "${USE_APP}" == "true" ]]; then
-            # The noreply email needs the bot's user id, the API knows it from the App slug.
-            bot_name="${APP_SLUG}[bot]"
-            bot_id="$(gh api "/users/${bot_name}" --jq .id)"
-            git config --local user.name "${bot_name}"
-            git config --local user.email "${bot_id}+${bot_name}@users.noreply.github.com"
-          else
-            git config --local user.email "dev@giantswarm.io"
-            git config --local user.name "taylorbot"
-          fi
+          # The noreply email needs the bot's user id, the API knows it from the App slug.
+          bot_name="${APP_SLUG}[bot]"
+          bot_id="$(gh api "/users/${bot_name}" --jq .id)"
+          git config --local user.name "${bot_name}"
+          git config --local user.email "${bot_id}+${bot_name}@users.noreply.github.com"
       - name: Create tag
         env:
           VERSION: ${{ needs.gather_facts.outputs.version }}
@@ -340,7 +315,7 @@ jobs:
       - name: Push tag
         env:
           REMOTE_REPO:
-            "https://x-access-token:${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}@github.com/${{
+            "https://x-access-token:${{ steps.release_token.outputs.token }}@github.com/${{
             github.repository }}.git"
         run: |
           git push "${REMOTE_REPO}" --tags
@@ -350,7 +325,7 @@ jobs:
         with:
           body: ${{ steps.changelog_reader.outputs.changes }}
           tag: "v${{ needs.gather_facts.outputs.version }}"
-          token: ${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}
+          token: ${{ steps.release_token.outputs.token }}
           # Mark release-candidate versions (vX.Y.Z-rc.N) as GitHub pre-releases
           # so they don't surface as the repo's "Latest release".
           prerelease: ${{ needs.gather_facts.outputs.is_rc == 'true' }}
@@ -377,7 +352,6 @@ jobs:
           persist-credentials: false
       - name: Generate release token
         id: release_token
-        if: ${{ needs.gather_facts.outputs.use_app == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ secrets.RELEASE_BOT_CLIENT_ID }}
@@ -386,7 +360,7 @@ jobs:
       - name: Create long-lived release branch
         env:
           REMOTE_REPO:
-            "https://x-access-token:${{ steps.release_token.outputs.token || secrets.TAYLORBOT_GITHUB_ACTION }}@github.com/${{
+            "https://x-access-token:${{ steps.release_token.outputs.token }}@github.com/${{
             github.repository }}.git"
           VERSION: ${{ needs.gather_facts.outputs.version }}
         run: |
