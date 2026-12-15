@@ -19,7 +19,10 @@ on:
         description: Private key of the giantswarm-release GitHub App.
         required: false
       TAYLORBOT_GITHUB_ACTION:
-        description: Not used any more, taylorbot was removed (giantswarm/giantswarm#2280). Still declared so that an old caller passing it fails with an error naming the fix instead of an invalid-secret error.
+        description: >-
+          Not used any more, taylorbot was removed (giantswarm/giantswarm#2280).
+          Still declared so that an old caller passing it fails with an error naming
+          the fix instead of an invalid-secret error.
         required: false
 
 permissions: {}
@@ -100,7 +103,10 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "${HAS_CLIENT_ID}" != "true" || "${HAS_PRIVATE_KEY}" != "true" ]]; then
-            echo "::error::Pass both RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY to this workflow. A caller that still passes TAYLORBOT_GITHUB_ACTION predates the removal of taylorbot (giantswarm/giantswarm#2280): run devctl gen workflows, or change the two secrets in this branch's zz_generated caller."
+            msg="Pass both RELEASE_BOT_CLIENT_ID and RELEASE_BOT_PRIVATE_KEY to this workflow."
+            msg+=" A caller that still passes TAYLORBOT_GITHUB_ACTION predates the removal of taylorbot (giantswarm/giantswarm#2280):"
+            msg+=" run devctl gen workflows, or change the two secrets in this branch's zz_generated caller."
+            echo "::error::${msg}"
             exit 1
           fi
       - name: Checkout code
