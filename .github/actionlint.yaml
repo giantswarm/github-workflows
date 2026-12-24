@@ -5,3 +5,10 @@ self-hosted-runner:
   # runners. Drop an entry once an actionlint release accepts the label on its own.
   labels:
     - ubuntu-26.04
+
+paths:
+  .github/workflows/nancy-remediation.yaml:
+    # Supported by GitHub; remove once actionlint understands queued concurrency.
+    # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\.'
